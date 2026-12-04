@@ -5,6 +5,7 @@ require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/functions.php';
 
 $pageTitle = 'Resume';
+$pageDescription = 'View or download my résumé as a PDF.';
 $hasResume = resumeFileExists();
 
 require __DIR__ . '/header.php';

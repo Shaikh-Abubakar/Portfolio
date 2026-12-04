@@ -1,29 +1,30 @@
-# What changed in this version
+# Change log
 
-## Added / fixed
-- `project.php` — NEW. The public project page that Home and Projects link to (it was missing, so every project link 404'd).
-- `admin/projects.php` — was misnamed `projects (1).php`; renamed so the admin Projects page works.
-- `admin/create_admin.php` — now locked: it only works when no admin exists yet, or for a logged-in admin. Before, anyone could reset the admin password.
-- `functions.php` — added `csrfToken()`, `csrfField()`, `verifyCsrfOrDie()`.
-- CSRF tokens added to every POST form and checked in every POST handler:
-  `contact.php`, `admin/login.php`, `admin/projects.php`, `admin/project-form.php`,
-  `admin/skills.php`, `admin/skill-form.php`, `admin/contact.php`, `admin/github.php`, `admin/create_admin.php`.
-- `track_like.php`, `track_view.php`, `track_skill_view.php` — POST only (a plain GET can no longer change counts).
-- `db.php` — SAME database settings and SAME BASE_URL. Connection errors are now logged, and only shown on localhost.
+## Aurora redesign and hardening - December 2026
 
-- GitHub sync — one empty/renamed repo no longer aborts the whole sync; error messages now say what failed
-  (bad username vs rate limit vs bad token); username box accepts `@name` or a pasted profile link.
+### Visual redesign
+- New light "Aurora" theme: drifting pastel colour blobs, violet/pink/coral/teal accents, Bricolage Grotesque + Plus Jakarta Sans.
+- Animations: rotating hero word, morphing gradient orb, floating stat cards, skills marquee, count-up numbers, animated language bars, scroll reveals, cursor spotlight and tilt on cards, button shine, confetti on like/contact success, scroll-progress bar.
+- Tech stacks render as colour-coded chips; image placeholders show the project initial.
+- All motion respects `prefers-reduced-motion`; the site still works without JavaScript.
+- Admin area restyled to match.
 
-## Design (CSS only)
-- `style.css` — original rules kept; a "VIBRANT LAYER" section was added near the end (dark aurora theme,
-  gradients, animation, glass cards). Delete that section to get the old paper look back.
-- `creative.css`, `creative.js`, `Design system.css` were never loaded by any page; moved to `_unused/` (not deleted).
+### Fixes
+- Contact form: validation errors no longer count toward the rate limit; added honeypot field.
+- Dashboard "new messages" now shows the real count (was capped at 5).
+- Admin login throttling: 5 failures / 15 minutes / IP (table `admin_login_attempts` is created automatically).
+- Deleting or replacing a project image now removes the old file from disk.
+- Project form: description required; live/repo URLs must be http(s); skill category length error is now displayed.
+- MySQL session time zone is synced to PHP so relative times and rate limits are accurate.
+- Mobile horizontal overflow from the tilted marquee removed.
 
-## Deliberately NOT changed
-- Database: no schema or data changes, same credentials, same tables.
-- `BASE_URL` stays `'/portfolio website'` so existing image paths in your database keep working.
-- IP hashing in `getVisitorIpHash()` (changing it would reset like/view de-duplication).
+### Additions
+- `BASE_URL` is auto-detected from the install folder (override with `base_url` / `PORTFOLIO_BASE_URL`), fixing unstyled pages when the folder is not named `portfolio website`.
+- Configurable site name, owner name, tagline and social links (`config.local.php` or `SITE_*` env vars).
+- Open Graph/description tags, favicon, `robots.txt`, `noindex` on admin pages.
+- "Reply by email" link on admin messages.
+- `.htaccess`: also blocks README.md; adds compression and caching.
+- Rewritten README with screenshots.
 
-## After you copy this over
-- Log in once and use the site normally; the first form load creates the CSRF token in your session.
-- If you ever get "form token was invalid", refresh the page and try again.
+### Compatibility
+- Still PHP + MySQL with vanilla HTML/CSS/JS; table names, data, images and default `BASE_URL` unchanged.

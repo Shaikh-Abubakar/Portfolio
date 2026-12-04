@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-session_start();
+require_once __DIR__ . '/../session.php';
 
 require_once __DIR__ . '/../db.php';
 require_once __DIR__ . '/../functions.php';
@@ -15,6 +15,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'sync'
     $username = trim((string) ($_POST['username'] ?? ''));
     // Be forgiving: accept "@name", "github.com/name" or a pasted profile link.
     $username = preg_replace('#^(?:https?://)?(?:www\.)?github\.com/#i', '', $username);
+    $username = preg_replace('/[?#].*$/', '', $username);
     $username = explode('/', trim($username, " \t\n\r\0\x0B/@"))[0];
     $token    = trim((string) ($_POST['token'] ?? ''));
 

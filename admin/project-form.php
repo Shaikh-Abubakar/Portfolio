@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-session_start();
+require_once __DIR__ . '/../session.php';
 
 require_once __DIR__ . '/../db.php';
 require_once __DIR__ . '/../functions.php';
@@ -42,7 +42,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $old['slug'] = generateSlug($old['title']);
     }
 
-    $errors = validateProjectInput($old['title'], $old['slug']);
+    $errors = validateProjectInput($old['title'], $old['slug'], $old['description'], $old['live_url'], $old['repo_url']);
 
     if (empty($errors['slug']) && slugExists($pdo, $old['slug'], $id)) {
         $errors['slug'] = 'This slug is already used by another project.';
@@ -54,6 +54,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($uploadResult['error'] !== null) {
             $errors['image'] = $uploadResult['error'];
         } else {
+            $replacedImage = $old['image_path'];
             $old['image_path'] = $uploadResult['path'];
         }
     }
@@ -61,6 +62,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (empty($errors)) {
         if ($id !== null) {
             updateProject($pdo, $id, $old);
+            if (!empty($replacedImage)) {
+                deleteProjectImageFile($replacedImage); // remove the superseded upload
+            }
         } else {
             $id = createProject($pdo, $old);
         }
@@ -106,9 +110,12 @@ require __DIR__ . '/admin_header.php';
         <?php endif; ?>
     </div>
 
-    <div class="form-field">
+    <div class="form-field<?= isset($errors['description']) ? ' form-field--error' : '' ?>">
         <label for="description">Description</label>
-        <textarea id="description" name="description" rows="6"><?= h($old['description']) ?></textarea>
+        <textarea id="description" name="description" rows="6" required><?= h($old['description']) ?></textarea>
+        <?php if (isset($errors['description'])): ?>
+            <span class="form-field__error"><?= h($errors['description']) ?></span>
+        <?php endif; ?>
     </div>
 
     <div class="form-field">
@@ -117,13 +124,19 @@ require __DIR__ . '/admin_header.php';
     </div>
 
     <div class="admin-form__row">
-        <div class="form-field">
+        <div class="form-field<?= isset($errors['live_url']) ? ' form-field--error' : '' ?>">
             <label for="live_url">Live URL</label>
-            <input type="url" id="live_url" name="live_url" value="<?= h($old['live_url']) ?>" maxlength="255">
+            <input type="url" id="live_url" name="live_url" value="<?= h($old['live_url']) ?>" maxlength="255" placeholder="https://">
+            <?php if (isset($errors['live_url'])): ?>
+                <span class="form-field__error"><?= h($errors['live_url']) ?></span>
+            <?php endif; ?>
         </div>
-        <div class="form-field">
+        <div class="form-field<?= isset($errors['repo_url']) ? ' form-field--error' : '' ?>">
             <label for="repo_url">Repo URL</label>
-            <input type="url" id="repo_url" name="repo_url" value="<?= h($old['repo_url']) ?>" maxlength="255">
+            <input type="url" id="repo_url" name="repo_url" value="<?= h($old['repo_url']) ?>" maxlength="255" placeholder="https://">
+            <?php if (isset($errors['repo_url'])): ?>
+                <span class="form-field__error"><?= h($errors['repo_url']) ?></span>
+            <?php endif; ?>
         </div>
     </div>
 

@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-session_start();
+require_once __DIR__ . '/../session.php';
 
 require_once __DIR__ . '/../db.php';
 require_once __DIR__ . '/../functions.php';
@@ -29,7 +29,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'featured' => isset($_POST['featured']) ? 1 : 0,
     ];
 
-    $errors = validateSkillInput($old['name']);
+    $errors = validateSkillInput($old['name'], $old['category']);
 
     // excludeId lets the skill keep its own name while being edited,
     // without falsely flagging it as a duplicate of itself.
@@ -76,7 +76,7 @@ require __DIR__ . '/admin_header.php';
         <?php endif; ?>
     </div>
 
-    <div class="form-field">
+    <div class="form-field<?= isset($errors['category']) ? ' form-field--error' : '' ?>">
         <label for="category">Category</label>
         <input
             type="text"
@@ -86,6 +86,9 @@ require __DIR__ . '/admin_header.php';
             maxlength="50"
             placeholder="Language, Tool, Framework…"
         >
+        <?php if (isset($errors['category'])): ?>
+            <span class="form-field__error"><?= h($errors['category']) ?></span>
+        <?php endif; ?>
     </div>
 
     <div class="form-field form-field--checkbox">

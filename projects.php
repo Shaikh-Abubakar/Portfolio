@@ -5,6 +5,7 @@ require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/functions.php';
 
 $pageTitle = 'Projects';
+$pageDescription = 'Every published project, ranked by recent engagement, with technology filters.';
 
 $allTags = getAllTechTags($pdo);
 
@@ -74,14 +75,12 @@ require __DIR__ . '/header.php';
                                 loading="lazy"
                             >
                         <?php else: ?>
-                            <div class="project-card__image project-card__image--placeholder" aria-hidden="true"></div>
+                            <div class="project-card__image project-card__image--placeholder" aria-hidden="true" data-letter="<?= h(initialOf($project['title'])) ?>"></div>
                         <?php endif; ?>
                         <div class="project-card__body">
-                            <h2 class="project-card__title"><?= h($project['title']) ?></h2>
+                            <h2 class="project-card__title"><?= h($project['title']) ?><i class="project-card__go" aria-hidden="true">↗</i></h2>
                             <p class="project-card__desc"><?= h(truncate($project['description'])) ?></p>
-                            <?php if (!empty($project['tech_stack'])): ?>
-                                <p class="project-card__stack"><?= h($project['tech_stack']) ?></p>
-                            <?php endif; ?>
+                            <?= techChips($project['tech_stack'], 'chips project-card__stack') ?>
                         </div>
                     </a>
                 </article>

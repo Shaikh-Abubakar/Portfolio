@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-session_start();
+require_once __DIR__ . '/../session.php';
 
 require_once __DIR__ . '/../db.php';
 require_once __DIR__ . '/../functions.php';
@@ -72,6 +72,7 @@ require __DIR__ . '/admin_header.php';
                 </p>
 
                 <div class="admin-message-list__actions">
+                    <a class="admin-table__link" href="mailto:<?= h($msg['email']) ?>?subject=<?= h(rawurlencode('Re: your message to ' . SITE_NAME)) ?>">Reply by email</a>
                     <?php if ($msg['status'] !== 'read'): ?>
                         <form
                             method="post"

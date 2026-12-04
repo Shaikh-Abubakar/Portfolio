@@ -9,6 +9,41 @@ function h(?string $value): string
     return htmlspecialchars($value ?? '', ENT_QUOTES, 'UTF-8');
 }
 
+/**
+ * Return $url only if it is an absolute http(s) URL, otherwise null.
+ * h() escapes HTML but does not stop a "javascript:" link from running.
+ */
+function safeHttpUrl(?string $url): ?string
+{
+    $url = trim((string) $url);
+    if ($url === '' || preg_match('#^https?://[^\s]+$#i', $url) !== 1) {
+        return null;
+    }
+    return $url;
+}
+
+/**
+ * Render a comma-separated tech stack as a list of colourful chips.
+ */
+function techChips(?string $stack, string $class = 'chips'): string
+{
+    $items = '';
+    foreach (explode(',', (string) $stack) as $tag) {
+        $tag = trim($tag);
+        if ($tag !== '') {
+            $items .= '<li>' . h($tag) . '</li>';
+        }
+    }
+    return $items === '' ? '' : '<ul class="' . h($class) . '">' . $items . '</ul>';
+}
+
+/** First letter of a title, used on image placeholders. */
+function initialOf(string $text): string
+{
+    $text = trim($text);
+    return $text === '' ? '•' : mb_strtoupper(mb_substr($text, 0, 1));
+}
+
 /* ============================================================
  * CSRF protection
  *
@@ -176,7 +211,7 @@ function getPublishedProjects(PDO $pdo, ?string $techFilter = null): array
     ";
 
     if ($techFilter !== null && $techFilter !== '') {
-        $sql .= " AND p.tech_stack LIKE :tech_filter";
+        $sql .= " AND FIND_IN_SET(:tech_filter, REPLACE(REPLACE(p.tech_stack, ' ,', ','), ', ', ',')) > 0";
     }
 
     $sql .= "
@@ -189,7 +224,7 @@ function getPublishedProjects(PDO $pdo, ?string $techFilter = null): array
     $stmt->bindValue(':view_weight', EVENT_WEIGHT_VIEW, PDO::PARAM_INT);
     $stmt->bindValue(':half_life', TRENDING_HALF_LIFE_HOURS, PDO::PARAM_INT);
     if ($techFilter !== null && $techFilter !== '') {
-        $stmt->bindValue(':tech_filter', '%' . $techFilter . '%', PDO::PARAM_STR);
+        $stmt->bindValue(':tech_filter', $techFilter, PDO::PARAM_STR);
     }
     $stmt->execute();
 
@@ -585,6 +620,11 @@ function getRecentContactMessages(PDO $pdo, int $limit = 5): array
     return $stmt->fetchAll();
 }
 
+function countNewMessages(PDO $pdo): int
+{
+    return (int) $pdo->query("SELECT COUNT(*) FROM contact_submissions WHERE status = 'new'")->fetchColumn();
+}
+
 function countProjects(PDO $pdo): array
 {
     $row = $pdo->query("SELECT COUNT(*) AS total, SUM(published) AS published FROM projects")->fetch();
@@ -645,16 +685,48 @@ function toggleProjectFeatured(PDO $pdo, int $id): void
     $stmt->execute();
 }
 
+/**
+ * Delete an uploaded project image from disk. Only files inside /images that
+ * match the random-name pattern produced by handleProjectImageUpload() are
+ * removed, so a tampered image_path can never delete anything else.
+ */
+function deleteProjectImageFile(?string $imagePath): void
+{
+    $name = basename((string) $imagePath);
+    if (preg_match('/^[a-f0-9]{16}\.(?:jpg|png|webp)$/', $name) !== 1) {
+        return;
+    }
+    $file = __DIR__ . '/images/' . $name;
+    if (is_file($file)) {
+        @unlink($file);
+    }
+}
+
 function deleteProject(PDO $pdo, int $id): void
 {
+    $project = getProjectByIdAdmin($pdo, $id);
     $stmt = $pdo->prepare("DELETE FROM projects WHERE id = :id");
     $stmt->bindValue(':id', $id, PDO::PARAM_INT);
     $stmt->execute();
+
+    if ($project !== null) {
+        deleteProjectImageFile($project['image_path'] ?? null);
+    }
 }
 
-function validateProjectInput(string $title, string $slug): array
+function validateProjectInput(string $title, string $slug, string $description = 'x', string $liveUrl = '', string $repoUrl = ''): array
 {
     $errors = [];
+
+    if ($description === '') {
+        $errors['description'] = 'Add a short description so visitors know what the project is.';
+    }
+    if ($liveUrl !== '' && safeHttpUrl($liveUrl) === null) {
+        $errors['live_url'] = 'Live URL must start with http:// or https://.';
+    }
+    if ($repoUrl !== '' && safeHttpUrl($repoUrl) === null) {
+        $errors['repo_url'] = 'Repo URL must start with http:// or https://.';
+    }
 
     if ($title === '') {
         $errors['title'] = 'Title is required.';
@@ -704,32 +776,39 @@ function handleProjectImageUpload(array $file): array
 {
     $allowed = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
     $maxBytes = 2 * 1024 * 1024; // 2MB
+    $temporaryPath = (string) ($file['tmp_name'] ?? '');
 
-    if ($file['error'] !== UPLOAD_ERR_OK) {
-        return ['path' => null, 'error' => 'Upload failed. Please try again.'];
+    if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK
+        || $temporaryPath === ''
+        || !is_uploaded_file($temporaryPath)) {
+        return ['path' => null, 'error' => 'Upload failed. Please choose the image again.'];
     }
 
-    if ($file['size'] > $maxBytes) {
-        return ['path' => null, 'error' => 'Image must be under 2MB.'];
+    $fileSize = (int) ($file['size'] ?? 0);
+    if ($fileSize <= 0 || $fileSize > $maxBytes) {
+        return ['path' => null, 'error' => 'Image must be larger than 0 bytes and under 2MB.'];
     }
 
     $finfo = finfo_open(FILEINFO_MIME_TYPE);
-    $mime = finfo_file($finfo, $file['tmp_name']);
+    if ($finfo === false) {
+        return ['path' => null, 'error' => 'The server cannot validate image uploads right now.'];
+    }
+    $mime = finfo_file($finfo, $temporaryPath);
     finfo_close($finfo);
 
-    if (!isset($allowed[$mime])) {
-        return ['path' => null, 'error' => 'Only JPG, PNG, or WEBP images are allowed.'];
+    if (!isset($allowed[$mime]) || @getimagesize($temporaryPath) === false) {
+        return ['path' => null, 'error' => 'Only valid JPG, PNG, or WEBP images are allowed.'];
     }
 
     $uploadDir = __DIR__ . '/images';
-    if (!is_dir($uploadDir)) {
-        mkdir($uploadDir, 0755, true);
+    if (!is_dir($uploadDir) && !mkdir($uploadDir, 0755, true) && !is_dir($uploadDir)) {
+        return ['path' => null, 'error' => 'The image folder could not be created.'];
     }
 
     $filename = bin2hex(random_bytes(8)) . '.' . $allowed[$mime];
     $destination = $uploadDir . '/' . $filename;
 
-    if (!move_uploaded_file($file['tmp_name'], $destination)) {
+    if (!move_uploaded_file($temporaryPath, $destination)) {
         return ['path' => null, 'error' => 'Could not save the uploaded image.'];
     }
 
@@ -800,9 +879,13 @@ function getAllSkillsForAdmin(PDO $pdo): array
     return $stmt->fetchAll();
 }
 
-function validateSkillInput(string $name): array
+function validateSkillInput(string $name, string $category = ''): array
 {
     $errors = [];
+
+    if (mb_strlen($category) > 50) {
+        $errors['category'] = 'Category must be under 50 characters.';
+    }
 
     if ($name === '') {
         $errors['name'] = 'Name is required.';
@@ -813,10 +896,19 @@ function validateSkillInput(string $name): array
     return $errors;
 }
 
-function skillNameExists(PDO $pdo, string $name): bool
+function skillNameExists(PDO $pdo, string $name, ?int $excludeId = null): bool
 {
-    $stmt = $pdo->prepare("SELECT 1 FROM skills WHERE name = :name LIMIT 1");
+    $sql = "SELECT 1 FROM skills WHERE name = :name";
+    if ($excludeId !== null) {
+        $sql .= " AND id != :exclude_id";
+    }
+    $sql .= " LIMIT 1";
+
+    $stmt = $pdo->prepare($sql);
     $stmt->bindValue(':name', $name, PDO::PARAM_STR);
+    if ($excludeId !== null) {
+        $stmt->bindValue(':exclude_id', $excludeId, PDO::PARAM_INT);
+    }
     $stmt->execute();
 
     return (bool) $stmt->fetchColumn();
@@ -943,24 +1035,31 @@ function countRateLimitAttemptsForIp(PDO $pdo, string $ipHash): int
 function githubApiRequestWithHeaders(string $url, array $headers): array
 {
     $ch = curl_init($url);
+    if ($ch === false) {
+        throw new RuntimeException('Could not initialize the GitHub request.');
+    }
+
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_HEADER         => true,
-        CURLOPT_HTTPHEADER     => $headers,
-        CURLOPT_TIMEOUT        => 10,
+        CURLOPT_HEADER => true,
+        CURLOPT_HTTPHEADER => $headers,
+        CURLOPT_TIMEOUT => 12,
+        CURLOPT_CONNECTTIMEOUT => 5,
         CURLOPT_FOLLOWLOCATION => true,
+        CURLOPT_MAXREDIRS => 3,
+        CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+        CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
     ]);
 
     $response = curl_exec($ch);
-
     if ($response === false) {
         $error = curl_error($ch);
         curl_close($ch);
         throw new RuntimeException('GitHub request failed: ' . $error);
     }
 
-    $headerSize = curl_getinfo($ch, CURLINFO_HEADER_SIZE);
-    $statusCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $headerSize = (int) curl_getinfo($ch, CURLINFO_HEADER_SIZE);
+    $statusCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
     curl_close($ch);
 
     $responseHeaders = substr($response, 0, $headerSize);
@@ -970,13 +1069,12 @@ function githubApiRequestWithHeaders(string $url, array $headers): array
         if ($statusCode === 401) {
             $message = 'GitHub rejected the access token (HTTP 401). Leave the token box empty, or paste a valid token.';
         } elseif ($statusCode === 403 || $statusCode === 429) {
-            $message = "GitHub's rate limit was reached (HTTP {$statusCode}). Wait up to an hour, or add a personal access token.";
+            $message = "GitHub's rate limit was reached (HTTP {$statusCode}). Wait before retrying, or add a personal access token.";
         } elseif ($statusCode === 404) {
-            $message = "GitHub could not find this page (HTTP 404): {$url} — check the username spelling (just the name, no link or @).";
+            $message = 'GitHub could not find the requested user or repository. Check the username and try again.';
         } else {
-            $message = "GitHub API returned HTTP {$statusCode} for {$url}.";
+            $message = "GitHub API returned HTTP {$statusCode}.";
         }
-        // The status code rides along so callers can tell "bad login / rate limit" from "one odd repo".
         throw new RuntimeException($message, $statusCode);
     }
 
@@ -1014,24 +1112,37 @@ function fetchRepoCommitCount(string $fullName, array $headers): int
  */
 function fetchGithubStats(string $username, string $token = ''): array
 {
-    $headers = ['User-Agent: PortfolioForge-Sync'];
+    $headers = ['User-Agent: PortfolioForge-Sync', 'Accept: application/vnd.github+json'];
     if ($token !== '') {
-        $headers[] = 'Authorization: token ' . $token;
+        $headers[] = 'Authorization: Bearer ' . $token;
     }
 
-    $reposJson = githubApiRequestWithHeaders(
-        'https://api.github.com/users/' . rawurlencode($username) . '/repos?per_page=100&type=owner',
-        $headers
-    )[0];
+    // GitHub returns at most 100 repositories per page. Read up to 10 pages
+    // so profiles with more than 100 public repositories are not undercounted.
+    $ownRepos = [];
+    for ($page = 1; $page <= 10; $page++) {
+        [$reposJson, $responseHeaders] = githubApiRequestWithHeaders(
+            'https://api.github.com/users/' . rawurlencode($username) . '/repos?per_page=100&type=owner&page=' . $page,
+            $headers
+        );
 
-    $repos = json_decode($reposJson, true);
-    if (!is_array($repos)) {
-        throw new RuntimeException('Unexpected response from GitHub when listing repositories.');
+        $repos = json_decode($reposJson, true);
+        if (!is_array($repos)) {
+            throw new RuntimeException('Unexpected response from GitHub when listing repositories.');
+        }
+
+        foreach ($repos as $repo) {
+            if (is_array($repo) && empty($repo['fork']) && !empty($repo['full_name'])) {
+                $ownRepos[] = $repo;
+            }
+        }
+
+        if ($repos === [] || !preg_match('/<[^>]*[?&]page=\d+[^>]*>;\s*rel="next"/i', $responseHeaders)) {
+            break;
+        }
     }
 
-    $ownRepos = array_values(array_filter($repos, fn ($r) => empty($r['fork'])));
     $repoCount = count($ownRepos);
-
     $languages = [];
     foreach ($ownRepos as $repo) {
         if (!empty($repo['language'])) {
@@ -1040,16 +1151,17 @@ function fetchGithubStats(string $username, string $token = ''): array
     }
     arsort($languages);
 
+    // GitHub has no account-wide commit-count endpoint. This is an estimate
+    // from the first 15 owned repositories, intentionally limiting API use.
     $commitCount = 0;
     foreach (array_slice($ownRepos, 0, 15) as $repo) {
         try {
             $commitCount += fetchRepoCommitCount($repo['full_name'], $headers);
         } catch (RuntimeException $e) {
-            // Token problems and rate limits affect every repo, so stop and report them.
             if (in_array($e->getCode(), [401, 403, 429], true)) {
                 throw $e;
             }
-            // Anything else (empty repo, renamed repo, ...) only affects that repo: skip it.
+            // Empty repositories, inaccessible repos or renamed repos are skipped.
             continue;
         }
     }
@@ -1087,5 +1199,60 @@ function saveGithubCache(PDO $pdo, int $repoCount, int $commitCount, array $topL
     $stmt->bindValue(':repo_count', $repoCount, PDO::PARAM_INT);
     $stmt->bindValue(':commit_count', $commitCount, PDO::PARAM_INT);
     $stmt->bindValue(':languages', $languagesJson, PDO::PARAM_STR);
+    $stmt->execute();
+}
+
+
+/* ============================================================
+ * Admin: login throttling
+ * ============================================================ */
+
+const LOGIN_MAX_FAILURES = 5;
+const LOGIN_WINDOW_MINUTES = 15;
+
+/** Create the throttle table on first use so existing installs upgrade without a manual SQL step. */
+function ensureLoginAttemptTable(PDO $pdo): void
+{
+    static $done = false;
+    if ($done) {
+        return;
+    }
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS admin_login_attempts (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            ip_hash CHAR(64) NOT NULL,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            KEY idx_login_attempts_ip_created (ip_hash, created_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+    $done = true;
+}
+
+function countRecentLoginFailures(PDO $pdo, string $ipHash): int
+{
+    ensureLoginAttemptTable($pdo);
+    $stmt = $pdo->prepare("
+        SELECT COUNT(*) FROM admin_login_attempts
+        WHERE ip_hash = :ip_hash AND created_at > (NOW() - INTERVAL " . LOGIN_WINDOW_MINUTES . " MINUTE)
+    ");
+    $stmt->bindValue(':ip_hash', $ipHash, PDO::PARAM_STR);
+    $stmt->execute();
+    return (int) $stmt->fetchColumn();
+}
+
+function recordLoginFailure(PDO $pdo, string $ipHash): void
+{
+    ensureLoginAttemptTable($pdo);
+    $stmt = $pdo->prepare("INSERT INTO admin_login_attempts (ip_hash, created_at) VALUES (:ip_hash, NOW())");
+    $stmt->bindValue(':ip_hash', $ipHash, PDO::PARAM_STR);
+    $stmt->execute();
+}
+
+function clearLoginFailures(PDO $pdo, string $ipHash): void
+{
+    ensureLoginAttemptTable($pdo);
+    $stmt = $pdo->prepare("DELETE FROM admin_login_attempts WHERE ip_hash = :ip_hash");
+    $stmt->bindValue(':ip_hash', $ipHash, PDO::PARAM_STR);
     $stmt->execute();
 }

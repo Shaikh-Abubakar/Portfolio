@@ -4,11 +4,11 @@ declare(strict_types=1);
 require_once __DIR__ . '/../db.php';
 require_once __DIR__ . '/../functions.php';
 
-session_start();
+require_once __DIR__ . '/../session.php';
 
 // Locked down: the original file let ANYONE reset the admin password.
-// Now it only works as a first-run setup (no admin exists yet) or for an
-// admin who is already logged in.
+// It now only works before the first admin account exists, unless an
+// already-authenticated admin explicitly opens it to rotate credentials.
 $adminCount = (int) $pdo->query('SELECT COUNT(*) FROM admin_users')->fetchColumn();
 if ($adminCount > 0 && empty($_SESSION['admin_id'])) {
     http_response_code(403);
@@ -58,10 +58,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
     <title>One-time admin setup</title>
-    <link rel="stylesheet" href="<?= BASE_URL ?>/style.css">
+    <link rel="stylesheet" href="<?= BASE_URL ?>/style.css?v=aurora-20261204">
 </head>
 <body class="admin-auth-body">
+    <div class="bg-blobs" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
     <main class="admin-auth">
         <div class="admin-auth__card">
             <div class="alert alert--warning" role="alert">

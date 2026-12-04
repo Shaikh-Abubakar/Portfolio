@@ -5,6 +5,7 @@ require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/functions.php';
 
 $pageTitle = 'Skills';
+$pageDescription = 'Languages, frameworks and tools, grouped by category.';
 
 $groupedSkills = getSkillsByCategory($pdo);
 
@@ -47,7 +48,7 @@ require __DIR__ . '/header.php';
 
 <script>
 (function () {
-    var base = '<?= BASE_URL ?>';
+    var base = <?= json_encode(BASE_URL, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>;
 
     document.querySelectorAll('.skill-tags__item').forEach(function (button) {
         button.addEventListener('click', function () {

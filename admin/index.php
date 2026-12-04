@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-session_start();
+require_once __DIR__ . '/../session.php';
 
 require_once __DIR__ . '/../db.php';
 require_once __DIR__ . '/../functions.php';
@@ -13,6 +13,7 @@ $activeNav = 'dashboard';
 $recentMessages = getRecentContactMessages($pdo, 5);
 $projectCounts  = countProjects($pdo);
 $skillCount     = countSkills($pdo);
+$newMessageCount = countNewMessages($pdo);
 $githubStats    = getGithubCache($pdo);
 
 require __DIR__ . '/admin_header.php';
@@ -28,14 +29,14 @@ require __DIR__ . '/admin_header.php';
 <div class="admin-stat-grid">
     <div class="admin-stat-card">
         <span class="admin-stat-card__value"><?= (int) $projectCounts['total'] ?></span>
-        <span class="admin-stat-card__label"><?= (int) $projectCounts['published'] ?> published</span>
+        <span class="admin-stat-card__label">projects &middot; <?= (int) $projectCounts['published'] ?> published</span>
     </div>
     <div class="admin-stat-card">
         <span class="admin-stat-card__value"><?= (int) $skillCount ?></span>
         <span class="admin-stat-card__label">skills listed</span>
     </div>
     <div class="admin-stat-card">
-        <span class="admin-stat-card__value"><?= count($recentMessages) ?></span>
+        <span class="admin-stat-card__value"><?= $newMessageCount ?></span>
         <span class="admin-stat-card__label">new contact messages</span>
     </div>
 </div>

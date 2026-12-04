@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-session_start();
+require_once __DIR__ . '/../session.php';
 
 require_once __DIR__ . '/../db.php';
 require_once __DIR__ . '/../functions.php';
@@ -22,7 +22,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $old['category'] = trim((string) ($_POST['category'] ?? ''));
         $featured        = isset($_POST['featured']) ? 1 : 0;
 
-        $errors = validateSkillInput($old['name']);
+        $errors = validateSkillInput($old['name'], $old['category']);
 
         if (empty($errors) && skillNameExists($pdo, $old['name'])) {
             $errors['name'] = 'A skill with this name already exists.';
@@ -74,9 +74,12 @@ require __DIR__ . '/admin_header.php';
                 <span class="form-field__error"><?= h($errors['name']) ?></span>
             <?php endif; ?>
         </div>
-        <div class="form-field">
+        <div class="form-field<?= isset($errors['category']) ? ' form-field--error' : '' ?>">
             <label for="category">Category</label>
             <input type="text" id="category" name="category" value="<?= h($old['category']) ?>" maxlength="50" placeholder="Language, Tool, Framework…">
+            <?php if (isset($errors['category'])): ?>
+                <span class="form-field__error"><?= h($errors['category']) ?></span>
+            <?php endif; ?>
         </div>
         <div class="form-field form-field--checkbox">
             <label class="admin-toggle">

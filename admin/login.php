@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-session_start();
+require_once __DIR__ . '/../session.php';
 
 require_once __DIR__ . '/../db.php';
 require_once __DIR__ . '/../functions.php';
@@ -19,9 +19,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $username = trim((string) ($_POST['username'] ?? ''));
     $password = (string) ($_POST['password'] ?? '');
 
-    $admin = verifyAdminLogin($pdo, $username, $password);
+    $ipHash = getVisitorIpHash();
+
+    if (countRecentLoginFailures($pdo, $ipHash) >= LOGIN_MAX_FAILURES) {
+        $error = 'Too many failed attempts. Please wait ' . LOGIN_WINDOW_MINUTES . ' minutes and try again.';
+        $admin = null;
+    } else {
+        $admin = verifyAdminLogin($pdo, $username, $password);
+    }
 
     if ($admin !== null) {
+        clearLoginFailures($pdo, $ipHash);
         // Regenerate the session id on login to prevent session fixation.
         session_regenerate_id(true);
         $_SESSION['admin_id']       = $admin['id'];
@@ -31,7 +39,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
 
-    $error = 'Incorrect username or password.';
+    if ($error === null) {
+        recordLoginFailure($pdo, $ipHash);
+        $error = 'Incorrect username or password.';
+    }
 }
 ?>
 <!DOCTYPE html>
@@ -39,13 +50,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Admin Login — PortfolioForge</title>
-    <link rel="stylesheet" href="<?= BASE_URL ?>/style.css">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Admin Login — <?= h(SITE_NAME) ?></title>
+    <link rel="stylesheet" href="<?= BASE_URL ?>/style.css?v=aurora-20261204">
 </head>
 <body class="admin-auth-body">
+    <div class="bg-blobs" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
     <main class="admin-auth">
         <div class="admin-auth__card">
-            <p class="hero__kicker">PortfolioForge</p>
+            <p class="hero__kicker"><?= h(SITE_NAME) ?></p>
             <h1 class="admin-auth__title">Admin Login</h1>
 
             <?php if ($error !== null): ?>

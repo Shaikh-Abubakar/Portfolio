@@ -1,12 +1,13 @@
 <?php
 declare(strict_types=1);
 
-session_start();
+require_once __DIR__ . '/session.php';
 
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/functions.php';
 
 $pageTitle = 'Contact';
+$pageDescription = 'Send a message about a project, a collaboration, or just to say hello.';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verifyCsrfOrDie();
@@ -16,19 +17,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $isLimited = $secondsSinceLast !== null && $secondsSinceLast < CONTACT_RATE_LIMIT_SECONDS;
 
     if ($isLimited) {
-        // Deliberately do NOT log another attempt here — logging while
-        // already inside the window would keep pushing the lockout
-        // forward every time someone clicks submit again.
+        // Deliberately do NOT log another attempt here: logging while already
+        // inside the window would keep pushing the lockout forward.
         $_SESSION['contact_flash'] = [
             'type' => 'blocked',
             'wait' => max(1, CONTACT_RATE_LIMIT_SECONDS - $secondsSinceLast),
         ];
+    } elseif (trim((string) ($_POST['website'] ?? '')) !== '') {
+        // Honeypot field: real visitors never see or fill it, simple bots do.
+        // Pretend it worked so the bot learns nothing, and store nothing.
+        $_SESSION['contact_flash'] = ['type' => 'success'];
     } else {
-        // This attempt is within its rights to be logged, regardless of
-        // whether the fields below turn out to be valid — the rate
-        // limiter cares about attempt frequency, not content.
-        logContactAttempt($pdo, $ipHash);
-
         $name    = trim((string) ($_POST['name'] ?? ''));
         $email   = trim((string) ($_POST['email'] ?? ''));
         $message = trim((string) ($_POST['message'] ?? ''));
@@ -36,6 +35,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $errors = validateContactInput($name, $email, $message);
 
         if (empty($errors)) {
+            // Only valid, stored messages count toward the rate limit, so a
+            // visitor who mistypes their email can fix it and resend at once.
+            logContactAttempt($pdo, $ipHash);
             saveContactSubmission($pdo, $name, $email, $message, $ipHash);
             $_SESSION['contact_flash'] = ['type' => 'success'];
         } else {
@@ -88,6 +90,10 @@ require __DIR__ . '/header.php';
     <?php endif; ?>
 
     <form method="post" action="<?= BASE_URL ?>/contact.php" class="contact-form" novalidate><?= csrfField() ?>
+        <div class="form-field form-field--trap" aria-hidden="true">
+            <label for="website">Leave this field empty</label>
+            <input type="text" id="website" name="website" tabindex="-1" autocomplete="off">
+        </div>
         <div class="form-field<?= isset($errors['name']) ? ' form-field--error' : '' ?>">
             <label for="name">Name</label>
             <input
@@ -132,7 +138,7 @@ require __DIR__ . '/header.php';
             <?php endif; ?>
         </div>
 
-        <button type="submit" class="btn btn--primary btn--submit" id="contact-submit">Send message</button>
+        <button type="submit" class="btn btn--primary btn--submit" id="contact-submit"><span>Send message</span></button>
     </form>
 </section>
 
@@ -141,13 +147,16 @@ require __DIR__ . '/header.php';
     var form   = document.querySelector('.contact-form');
     var button = document.getElementById('contact-submit');
 
-    form.addEventListener('submit', function () {
-        // Progressive enhancement only — the form still submits and
-        // works fine with JS disabled. This just gives immediate
-        // feedback that the click registered.
-        button.disabled = true;
-        button.textContent = 'Sending…';
-    });
+    if (form && button) {
+        form.addEventListener('submit', function () {
+            // Progressive enhancement only: the form still works without JS.
+            button.disabled = true;
+            button.querySelector('span').textContent = 'Sending…';
+        });
+    }
+
+    var success = document.querySelector('.alert--success');
+    if (success && window.PF) { window.PF.confetti(window.innerWidth / 2, 180); }
 })();
 </script>
 

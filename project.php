@@ -13,18 +13,6 @@ require_once __DIR__ . '/functions.php';
  * exist in style.css (.project-detail*, .engagement-bar*, .like-button*).
  */
 
-/**
- * Only allow http(s) links. Admin-entered URLs are escaped by h(), but
- * escaping does not stop a "javascript:" URL from running when clicked.
- */
-$safeUrl = static function (?string $url): ?string {
-    $url = trim((string) $url);
-    if ($url === '') {
-        return null;
-    }
-    return preg_match('#^https?://#i', $url) === 1 ? $url : null;
-};
-
 $slug    = isset($_GET['slug']) ? trim((string) $_GET['slug']) : '';
 $project = $slug !== '' ? getProjectBySlug($pdo, $slug) : null;
 
@@ -54,10 +42,12 @@ $viewCount = (int) ($counts['view'] ?? 0);
 $likeCount = (int) ($counts['like'] ?? 0);
 $hasLiked  = hasLikedProject($pdo, $projectId, getVisitorIpHash());
 
-$liveUrl = $safeUrl($project['live_url'] ?? null);
-$repoUrl = $safeUrl($project['repo_url'] ?? null);
+$liveUrl = safeHttpUrl($project['live_url'] ?? null);
+$repoUrl = safeHttpUrl($project['repo_url'] ?? null);
 
 $pageTitle = (string) $project['title'];
+$pageDescription = truncate(trim(preg_replace('/\s+/', ' ', (string) $project['description'])), 155);
+$pageImage = !empty($project['image_path']) ? (string) $project['image_path'] : null;
 
 require __DIR__ . '/header.php';
 ?>
@@ -69,9 +59,7 @@ require __DIR__ . '/header.php';
 
     <h1 class="page-head__title"><?= h($project['title']) ?></h1>
 
-    <?php if (!empty($project['tech_stack'])): ?>
-        <p class="project-detail__stack"><?= h($project['tech_stack']) ?></p>
-    <?php endif; ?>
+    <?= techChips($project['tech_stack'], 'chips project-detail__stack') ?>
 
     <?php if (!empty($project['image_path'])): ?>
         <img
@@ -144,6 +132,10 @@ require __DIR__ . '/header.php';
                 button.querySelector('.like-button__icon').innerHTML = '&#9829;';
                 document.getElementById('like-label').textContent = 'Liked';
                 document.getElementById('like-count').textContent = data.likeCount;
+                if (window.PF) {
+                    var r = button.getBoundingClientRect();
+                    window.PF.confetti(r.left + r.width / 2, r.top + r.height / 2);
+                }
             })
             .catch(function () {
                 button.disabled = false; // let the visitor try again
